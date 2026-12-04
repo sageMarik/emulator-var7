@@ -1,0 +1,8 @@
+appendix/
+build/
+log*.txt
+*.exe
+*.obj
+*.pdb
+*.pdf
+
