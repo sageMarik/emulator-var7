@@ -86,12 +86,14 @@ bool parser::parseDataLine(const std::string& line)
 {
     size_t colon = line.find(':');
     if (colon == std::string::npos) {
-        std::cout << "Data syntax error (expected ':'): " << line << '\n';
+        last_error = "Data syntax error (expected ':'): " + line;
+        std::cout << last_error << '\n';
         return false;
     }
     std::string name = trim(line.substr(0, colon));
     if (name.empty()) {
-        std::cout << "Empty data label in line: " << line << '\n';
+        last_error = "Empty data label in line: " + line;
+        std::cout << last_error << '\n';
         return false;
     }
     data_labels[name] = data_address;
@@ -99,7 +101,13 @@ bool parser::parseDataLine(const std::string& line)
     std::string rest = trim(line.substr(colon + 1));
     std::vector<std::string> vals = splitOperands(rest);
     for (const auto& v : vals) {
-        int32_t num = std::stoi(v, nullptr, 0);
+        size_t pos = 0;
+        int32_t num = std::stoi(v, &pos, 0);
+        if (pos != v.size()) {
+            last_error = "Invalid number in .data: " + v;
+            std::cout << last_error << '\n';
+            return false;
+        }
         memory.writeData(data_address, static_cast<uint32_t>(num));
         data_address++;
     }
@@ -266,19 +274,14 @@ bool parser::encodeInstruction(const std::string& line)
     return true;
 }
 
-bool parser::assemble(const std::string& path)
+bool parser::assembleStream(std::istream& file)
 {
     data_labels.clear();
     text_labels.clear();
     listing.clear();
+    last_error.clear();
     data_address = 0;
     text_address = 0;
-
-    std::ifstream file(path);
-    if (!file.is_open()) {
-        std::cout << "Cannot open file: " << path << '\n';
-        return false;
-    }
 
     enum class Section { NONE, DATA, TEXT };
     Section sec = Section::NONE;
@@ -320,6 +323,10 @@ bool parser::assemble(const std::string& path)
                 } else {
                     text_lines.push_back(line);
                 }
+            } else {
+                last_error = "Statement outside .data or .text section: " + line;
+                std::cout << last_error << '\n';
+                return false;
             }
         }
 
@@ -328,9 +335,27 @@ bool parser::assemble(const std::string& path)
             if (!encodeInstruction(tline)) return false;
         }
     } catch (const std::exception& ex) {
+        last_error = ex.what();
         std::cout << "Assembly error: " << ex.what() << '\n';
         return false;
     }
 
     return true;
+}
+
+bool parser::assemble(const std::string& path)
+{
+    std::ifstream file(path);
+    if (!file.is_open()) {
+        last_error = "Cannot open file: " + path;
+        std::cout << last_error << '\n';
+        return false;
+    }
+    return assembleStream(file);
+}
+
+bool parser::assembleString(const std::string& source)
+{
+    std::istringstream iss(source);
+    return assembleStream(iss);
 }

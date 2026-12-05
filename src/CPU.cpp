@@ -259,68 +259,80 @@ void cpu::run(size_t max_steps)
     }
 }
 
-std::string cpu::disassembleIR() const
+std::string cpu::disassembleWord(uint32_t word)
 {
+    OPCODE    op  = static_cast<OPCODE>((word >> 28) & 0xFU);
+    ADDR_MODE md  = static_cast<ADDR_MODE>((word >> 26) & 0x3U);
+    uint8_t   o1  = static_cast<uint8_t>((word >> 22) & 0xFU);
+    uint8_t   o2  = static_cast<uint8_t>((word >> 18) & 0xFU);
+    uint32_t  o3  = word & 0x3FFFFU;
+    int32_t   imm = signExtend18(o3);
+
     std::ostringstream oss;
     auto regName = [](uint8_t idx) -> std::string {
         return "R" + std::to_string(static_cast<int>(idx) + 1);
     };
 
-    switch (opcode) {
+    switch (op) {
         case OPCODE::NOP:   return "NOP";
         case OPCODE::HALT:  return "HALT";
         case OPCODE::LOAD:
-            if (mode == ADDR_MODE::DIRECT) {
-                oss << "LOAD " << regName(op1) << ", [" << (op3 & 0x3FFU) << "]";
+            if (md == ADDR_MODE::DIRECT) {
+                oss << "LOAD " << regName(o1) << ", [" << (o3 & 0x3FFU) << "]";
             } else {
-                oss << "LOAD " << regName(op1) << ", [" << regName(op2) << "]";
+                oss << "LOAD " << regName(o1) << ", [" << regName(o2) << "]";
             }
             return oss.str();
         case OPCODE::STORE:
-            if (mode == ADDR_MODE::DIRECT) {
-                oss << "STORE [" << (op3 & 0x3FFU) << "], " << regName(op1);
+            if (md == ADDR_MODE::DIRECT) {
+                oss << "STORE [" << (o3 & 0x3FFU) << "], " << regName(o1);
             } else {
-                oss << "STORE [" << regName(op2) << "], " << regName(op1);
+                oss << "STORE [" << regName(o2) << "], " << regName(o1);
             }
             return oss.str();
         case OPCODE::MOV:
-            if (mode == ADDR_MODE::REG) {
-                oss << "MOV " << regName(op1) << ", " << regName(op2);
+            if (md == ADDR_MODE::REG) {
+                oss << "MOV " << regName(o1) << ", " << regName(o2);
             } else {
-                oss << "MOV " << regName(op1) << ", " << imm18;
+                oss << "MOV " << regName(o1) << ", " << imm;
             }
             return oss.str();
         case OPCODE::ADD:
         case OPCODE::SUB:
         case OPCODE::ADC: {
-            const char* name = (opcode == OPCODE::ADD) ? "ADD" : (opcode == OPCODE::SUB ? "SUB" : "ADC");
-            oss << name << " " << regName(op1) << ", " << regName(op2) << ", ";
-            if (mode == ADDR_MODE::REG) {
-                oss << regName(static_cast<uint8_t>(op3 & 0xFU));
+            const char* name = (op == OPCODE::ADD) ? "ADD" : (op == OPCODE::SUB ? "SUB" : "ADC");
+            oss << name << " " << regName(o1) << ", " << regName(o2) << ", ";
+            if (md == ADDR_MODE::REG) {
+                oss << regName(static_cast<uint8_t>(o3 & 0xFU));
             } else {
-                oss << imm18;
+                oss << imm;
             }
             return oss.str();
         }
         case OPCODE::MUL:
-            oss << "MUL " << regName(op1) << ", " << regName(op2) << ", "
-                << regName(static_cast<uint8_t>(op3 & 0xFU));
+            oss << "MUL " << regName(o1) << ", " << regName(o2) << ", "
+                << regName(static_cast<uint8_t>(o3 & 0xFU));
             return oss.str();
         case OPCODE::CMP:
-            oss << "CMP " << regName(op2) << ", ";
-            if (mode == ADDR_MODE::REG) {
-                oss << regName(static_cast<uint8_t>(op3 & 0xFU));
+            oss << "CMP " << regName(o2) << ", ";
+            if (md == ADDR_MODE::REG) {
+                oss << regName(static_cast<uint8_t>(o3 & 0xFU));
             } else {
-                oss << imm18;
+                oss << imm;
             }
             return oss.str();
-        case OPCODE::JMP:   oss << "JMP " << (op3 & 0x3FFU); return oss.str();
-        case OPCODE::JZ:    oss << "JZ "  << (op3 & 0x3FFU); return oss.str();
-        case OPCODE::JNZ:   oss << "JNZ " << (op3 & 0x3FFU); return oss.str();
-        case OPCODE::JS:    oss << "JS "  << (op3 & 0x3FFU); return oss.str();
-        case OPCODE::JNS:   oss << "JNS " << (op3 & 0x3FFU); return oss.str();
+        case OPCODE::JMP:   oss << "JMP " << (o3 & 0x3FFU); return oss.str();
+        case OPCODE::JZ:    oss << "JZ "  << (o3 & 0x3FFU); return oss.str();
+        case OPCODE::JNZ:   oss << "JNZ " << (o3 & 0x3FFU); return oss.str();
+        case OPCODE::JS:    oss << "JS "  << (o3 & 0x3FFU); return oss.str();
+        case OPCODE::JNS:   oss << "JNS " << (o3 & 0x3FFU); return oss.str();
         default:            return "UNKNOWN";
     }
+}
+
+std::string cpu::disassembleIR() const
+{
+    return disassembleWord(IR);
 }
 
 void cpu::printState(int step_num) const

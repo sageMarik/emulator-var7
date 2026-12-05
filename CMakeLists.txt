@@ -15,6 +15,12 @@ target_include_directories(emulator_core PUBLIC include)
 add_executable(emulator main.cpp)
 target_link_libraries(emulator PRIVATE emulator_core)
 
+add_executable(emulator_web web_main.cpp)
+target_link_libraries(emulator_web PRIVATE emulator_core)
+if (WIN32)
+    target_link_libraries(emulator_web PRIVATE ws2_32 shell32)
+endif()
+
 enable_testing()
 add_executable(emulator_tests tests/test_emulator.cpp)
 target_link_libraries(emulator_tests PRIVATE emulator_core)

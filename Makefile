@@ -2,16 +2,19 @@ CXX := g++
 CXXFLAGS := -std=c++17 -Wall -Wextra -MMD -MP -Iinclude
 
 TARGET := appendix/emulator.exe
+WEB_TARGET := appendix/emulator_web.exe
 OBJDIR := appendix
 SRCDIR := src
 
 VPATH := $(SRCDIR)
 
-SRC := $(wildcard $(SRCDIR)/*.cpp) main.cpp
-OBJ := $(addprefix $(OBJDIR)/, $(notdir $(SRC:.cpp=.o)))
-DEPS := $(OBJ:.o=.d)
+CORE_SRC := $(wildcard $(SRCDIR)/*.cpp)
+CORE_OBJ := $(addprefix $(OBJDIR)/, $(notdir $(CORE_SRC:.cpp=.o)))
+CLI_OBJ := $(OBJDIR)/main.o
+WEB_OBJ := $(OBJDIR)/web_main.o
+DEPS := $(CORE_OBJ:.o=.d) $(CLI_OBJ:.o=.d) $(WEB_OBJ:.o=.d)
 
-all: $(TARGET)
+all: $(TARGET) $(WEB_TARGET)
 
 $(OBJDIR):
 	@if not exist $(OBJDIR) mkdir $(OBJDIR)
@@ -19,8 +22,11 @@ $(OBJDIR):
 $(OBJDIR)/%.o: %.cpp | $(OBJDIR)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
-$(TARGET): $(OBJ)
-	$(CXX) $(OBJ) -o $(TARGET)
+$(TARGET): $(CORE_OBJ) $(CLI_OBJ)
+	$(CXX) $^ -o $@
+
+$(WEB_TARGET): $(CORE_OBJ) $(WEB_OBJ)
+	$(CXX) $^ -lws2_32 -lshell32 -o $@
 
 -include $(DEPS)
 

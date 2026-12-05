@@ -86,9 +86,73 @@ public:
 
     bool isHalted() const { return halted; }
     uint32_t getReg(size_t idx) const { return idx < 8 ? R[idx] : 0; }
+    void setReg(size_t idx, uint32_t val) { if (idx < 8) R[idx] = val; }
     uint16_t getPC() const { return PC; }
+    void setPC(uint16_t val) { PC = val; }
     uint32_t getIR() const { return IR; }
     uint8_t  getRF() const { return RF; }
+    void setRF(uint8_t val) { RF = val & 0xFU; }
+    void setHalted(bool val) { halted = val; }
+
+    // Геттеры декодированных полей и внутренних шин АЛУ для визуализации и отладки
+    OPCODE    getOpcode() const { return opcode; }
+    ADDR_MODE getMode() const { return mode; }
+    uint8_t   getOp1() const { return op1; }
+    uint8_t   getOp2() const { return op2; }
+    uint32_t  getOp3() const { return op3; }
+    int32_t   getImm18() const { return imm18; }
+    uint32_t  getALUIn1() const { return in1; }
+    uint32_t  getALUIn2() const { return in2; }
+    uint32_t  getALUResult() const { return result; }
+    uint32_t  getMulLow() const { return low_res; }
+    uint32_t  getMulHigh() const { return high_res; }
+    bool      isJumpTaken() const { return jump_taken; }
+
+    // Дизассемблирование произвольного 32-битного машинного слова без изменения состояния CPU
+    static std::string disassembleWord(uint32_t word);
+
+    struct Snapshot {
+        uint32_t  R[8];
+        uint8_t   RF;
+        uint16_t  PC;
+        uint32_t  IR;
+        OPCODE    opcode;
+        ADDR_MODE mode;
+        uint8_t   op1;
+        uint8_t   op2;
+        uint32_t  op3;
+        int32_t   imm18;
+        uint32_t  in1;
+        uint32_t  in2;
+        uint32_t  result;
+        uint32_t  low_res;
+        uint32_t  high_res;
+        uint8_t   next_rf;
+        bool      jump_taken;
+        bool      halted;
+    };
+
+    Snapshot saveSnapshot() const {
+        Snapshot s{};
+        for (int i = 0; i < 8; ++i) s.R[i] = R[i];
+        s.RF = RF; s.PC = PC; s.IR = IR;
+        s.opcode = opcode; s.mode = mode;
+        s.op1 = op1; s.op2 = op2; s.op3 = op3; s.imm18 = imm18;
+        s.in1 = in1; s.in2 = in2; s.result = result;
+        s.low_res = low_res; s.high_res = high_res;
+        s.next_rf = next_rf; s.jump_taken = jump_taken; s.halted = halted;
+        return s;
+    }
+
+    void loadSnapshot(const Snapshot& s) {
+        for (int i = 0; i < 8; ++i) R[i] = s.R[i];
+        RF = s.RF; PC = s.PC; IR = s.IR;
+        opcode = s.opcode; mode = s.mode;
+        op1 = s.op1; op2 = s.op2; op3 = s.op3; imm18 = s.imm18;
+        in1 = s.in1; in2 = s.in2; result = s.result;
+        low_res = s.low_res; high_res = s.high_res;
+        next_rf = s.next_rf; jump_taken = s.jump_taken; halted = s.halted;
+    }
 };
 
 #endif // CPU_H

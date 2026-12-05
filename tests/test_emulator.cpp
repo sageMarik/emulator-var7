@@ -363,6 +363,41 @@ bool test_official_variant7_programs()
     return true;
 }
 
+bool test_assemble_string_and_cpu_snapshots()
+{
+    HarvardMemory mem;
+    parser p(mem);
+    cpu proc(mem);
+
+    const std::string src =
+        ".data\n"
+        "arr: 2, 10, 20\n"
+        ".text\n"
+        "LOAD R1, [arr]\n"
+        "MOV R2, arr\n"
+        "ADD R2, R2, 1\n"
+        "LOAD R3, [R2]\n"
+        "HALT\n";
+
+    ASSERT_TRUE(p.assembleString(src));
+    ASSERT_EQ(p.getDataSize(), static_cast<uint16_t>(3));
+    ASSERT_EQ(p.getTextSize(), static_cast<uint16_t>(5));
+
+    proc.step(); // LOAD R1, [arr] -> R1 = 2
+    auto snap = proc.saveSnapshot();
+    ASSERT_EQ(proc.getReg(0), 2U);
+
+    proc.step(); // MOV R2, arr
+    proc.step(); // ADD R2, R2, 1 -> R2 = 1
+    ASSERT_EQ(proc.getReg(1), 1U);
+
+    proc.loadSnapshot(snap);
+    ASSERT_EQ(proc.getPC(), static_cast<uint16_t>(1));
+    ASSERT_EQ(proc.getReg(0), 2U);
+    ASSERT_EQ(proc.getReg(1), 0U);
+    return true;
+}
+
 } // namespace
 
 int main()
@@ -381,7 +416,8 @@ int main()
         { "cmp_and_all_jumps",                   test_cmp_and_all_jumps },
         { "disassemble_ir",                      test_disassemble_ir },
         { "parser_rejects_invalid_programs",     test_parser_rejects_invalid_programs },
-        { "official_variant7_programs",          test_official_variant7_programs }
+        { "official_variant7_programs",          test_official_variant7_programs },
+        { "assemble_string_and_cpu_snapshots",   test_assemble_string_and_cpu_snapshots }
     };
 
     for (const auto& t : tests) {

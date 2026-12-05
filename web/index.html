@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="ru" data-grade="paper" data-radius="sharp">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>РИСК-32 · Вариант 7 — Отладчик процессора</title>
+    <meta name="description" content="Пошаговый отладчик 32-битного трёхадресного процессора с Гарвардской архитектурой памяти.">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+    <!-- Верхняя инструментальная полоса -->
+    <header class="topbar">
+        <div class="topbar-brand">
+            <svg class="brand-mark" width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <rect x="4" y="4" width="12" height="12" stroke="currentColor" stroke-width="1.5"/>
+                <rect x="7.5" y="7.5" width="5" height="5" fill="currentColor"/>
+                <path d="M7 1V4M13 1V4M7 16V19M13 16V19M1 7H4M1 13H4M16 7H19M16 13H19" stroke="currentColor" stroke-width="1.5"/>
+            </svg>
+            <div class="brand-copy">
+                <span class="brand-name">РИСК-32 · Вариант 7</span>
+                <span class="brand-spec">Гарвардская · 3-адресная</span>
+            </div>
+        </div>
+
+        <div class="topbar-transport" role="toolbar" aria-label="Управление выполнением">
+            <button id="btnAssemble" class="btn btn-primary" title="Ассемблировать и загрузить в память (Ctrl+Enter)">
+                <span>Собрать</span>
+            </button>
+
+            <div class="transport-group">
+                <button id="btnStepBack" class="btn btn-secondary" title="Откатить на один такт назад" disabled>
+                    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 3v10M12.5 3L6.5 8l6 5V3z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+                    <span>Назад</span>
+                </button>
+                <button id="btnStep" class="btn btn-secondary" title="Выполнить один такт (F10)">
+                    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M12.5 3v10M3.5 3l6 5-6 5V3z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+                    <span>Шаг</span>
+                </button>
+                <button id="btnAuto" class="btn btn-secondary" title="Автоматическое пошаговое выполнение">
+                    <svg id="iconAuto" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4.5 3l8 5-8 5V3z" fill="currentColor"/></svg>
+                    <span id="labelAuto">Авто</span>
+                </button>
+                <div class="speed-inline" title="Частота автошага">
+                    <input type="range" id="speedRange" min="1" max="30" value="6" aria-label="Скорость автошага">
+                    <span class="speed-readout" id="speedLabel">6/с</span>
+                </div>
+                <button id="btnRun" class="btn btn-secondary" title="Выполнить до HALT или точки останова (F5)">
+                    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2.5 3.5l5.5 4.5-5.5 4.5v-9zM8.5 3.5L14 8l-5.5 4.5v-9z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>
+                    <span>До конца</span>
+                </button>
+                <button id="btnReset" class="btn btn-secondary" title="Сбросить регистры и память к началу">
+                    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3.5 8a4.5 4.5 0 1 1 1.2 3.1M3.5 12V8.8h3.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    <span>Сброс</span>
+                </button>
+            </div>
+        </div>
+
+        <div class="topbar-utils">
+            <button id="btnDownloadLog" class="btn btn-quiet" title="Открыть полный отчёт трассировки log.txt">Экспорт log.txt</button>
+            <button id="btnGrade" class="btn btn-quiet" title="Переключить оформление: Бумага / Графит" aria-label="Переключить тему">
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <circle cx="8" cy="8" r="5.5" stroke="currentColor" stroke-width="1.4"/>
+                    <path d="M8 2.5v11a5.5 5.5 0 0 0 0-11z" fill="currentColor"/>
+                </svg>
+                <span id="gradeLabel">Графит</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Трёхсекционный рабочий стол без вложенных рамок -->
+    <main class="workbench">
+        <!-- Секция 1: Ассемблер -->
+        <section class="pane pane-asm" aria-label="Редактор ассемблера">
+            <div class="pane-bar">
+                <span class="pane-heading">Исходный код · .asm</span>
+                <span class="pane-meta" id="asmStats">0 команд · 0 слов</span>
+            </div>
+            <div class="asm-filebar">
+                <label for="presetSelect" class="sr-only">Контрольная программа</label>
+                <select id="presetSelect" class="select-clean" title="Выбрать контрольную программу">
+                    <option value="">Загрузка...</option>
+                </select>
+                <button id="btnLoadFile" class="btn btn-quiet btn-compact" title="Открыть локальный .asm файл">Открыть</button>
+                <input type="file" id="fileInput" accept=".asm,.txt,.s" hidden>
+                <button id="btnSaveAsm" class="btn btn-quiet btn-compact" title="Сохранить код в файл .asm">Сохранить</button>
+            </div>
+            <div class="editor-surface">
+                <div class="gutter-lines" id="lineNumbers" aria-hidden="true">1</div>
+                <textarea id="asmEditor" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off"
+                    aria-label="Текст программы на ассемблере"
+                    placeholder="; Секции .data и .text"></textarea>
+            </div>
+        </section>
+
+        <!-- Секция 2: Декодер IR, АЛУ и Память команд IMEM -->
+        <section class="pane pane-cpu" aria-label="Конвейер и память команд">
+            <!-- Архитектурная схема регистра команд IR -->
+            <div class="ir-block">
+                <div class="pane-bar">
+                    <div class="ir-bar-left">
+                        <span class="pane-heading">Декодер инструкции · IR</span>
+                        <span class="state-chip" id="statCpuState">Готов</span>
+                    </div>
+                    <div class="ir-bar-right">
+                        <span class="kv-inline">Такт <strong id="statSteps">0</strong></span>
+                        <span class="sep-dot">&middot;</span>
+                        <span class="kv-inline">PC <strong id="statPC">0</strong></span>
+                    </div>
+                </div>
+
+                <div class="ir-body">
+                    <div class="ir-summary-row">
+                        <div class="ir-executed">
+                            <span class="field-caption">Выполнено (IR)</span>
+                            <div class="ir-code-pair">
+                                <code class="mono-strong" id="irHex">0x00000000</code>
+                                <span class="arrow-glyph">&rarr;</span>
+                                <code class="mono-disasm" id="irDisasm">—</code>
+                            </div>
+                        </div>
+                        <div class="ir-upcoming">
+                            <span class="field-caption">Следующая выборка · <span id="nextPcTag">IMEM[0]</span></span>
+                            <code class="mono-next" id="nextInstrDisasm">NOP</code>
+                        </div>
+                    </div>
+
+                    <!-- Чертёжная шкала 32-битного слова -->
+                    <div class="datasheet-reg" role="region" aria-label="Разбивка 32 бит регистра команд">
+                        <div class="ds-indices">
+                            <span class="ds-idx-range"><span>31</span><span>28</span></span>
+                            <span class="ds-idx-center">27:26</span>
+                            <span class="ds-idx-range"><span>25</span><span>22</span></span>
+                            <span class="ds-idx-range"><span>21</span><span>18</span></span>
+                            <span class="ds-idx-range"><span>17</span><span>0</span></span>
+                        </div>
+                        <div class="ds-bits" id="irBitRuler"></div>
+                        <div class="ds-fields">
+                            <div class="ds-field">
+                                <span class="ds-fname">opcode [31:28]</span>
+                                <strong id="fOpcode">0 · NOP</strong>
+                            </div>
+                            <div class="ds-field">
+                                <span class="ds-fname">mode [27:26]</span>
+                                <strong id="fMode">00 · REG</strong>
+                            </div>
+                            <div class="ds-field">
+                                <span class="ds-fname">op1 [25:22]</span>
+                                <strong id="fOp1">R1 (0)</strong>
+                            </div>
+                            <div class="ds-field">
+                                <span class="ds-fname">op2 [21:18]</span>
+                                <strong id="fOp2">R1 (0)</strong>
+                            </div>
+                            <div class="ds-field">
+                                <span class="ds-fname">op3 / imm18 [17:0]</span>
+                                <strong id="fOp3">0 (0x0)</strong>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Внутренние шины АЛУ -->
+                    <div class="alu-row">
+                        <div class="alu-cell">
+                            <span class="field-caption">Вход АЛУ 1</span>
+                            <code id="aluIn1">0</code>
+                        </div>
+                        <div class="alu-cell">
+                            <span class="field-caption">Вход АЛУ 2</span>
+                            <code id="aluIn2">0</code>
+                        </div>
+                        <div class="alu-cell alu-cell-wide">
+                            <span class="field-caption">Выход АЛУ / 64-бит</span>
+                            <code id="aluOut">0</code>
+                        </div>
+                        <div class="alu-cell">
+                            <span class="field-caption">Переход</span>
+                            <code id="aluJump">Нет</code>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Вкладки нижней половины центра: IMEM | Журнал такта | Справка СК -->
+            <div class="imem-block">
+                <div class="pane-bar pane-bar-tabs">
+                    <div class="subtabs" role="tablist">
+                        <button class="subtab active" data-center-tab="imemPane" role="tab">IMEM · Команды</button>
+                        <button class="subtab" data-center-tab="tracePane" role="tab">Журнал такта</button>
+                        <button class="subtab" data-center-tab="isaPane" role="tab">Справка СК</button>
+                    </div>
+                    <div class="pane-bar-tools" id="imemTools">
+                        <button id="btnClearBreakpoints" class="link-action" title="Удалить все точки останова">Сброс точек</button>
+                        <label class="check-label">
+                            <input type="checkbox" id="chkAllImem">
+                            <span>Все 1024</span>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- Таблица IMEM -->
+                <div id="imemPane" class="center-pane active">
+                    <div class="scroll-area" id="imemScroll">
+                        <table class="data-table imem-table">
+                            <thead>
+                                <tr>
+                                    <th class="c-bp" title="Точка останова">●</th>
+                                    <th class="c-addr">Адр</th>
+                                    <th class="c-lbl">Метка</th>
+                                    <th class="c-hex">Код 32-бит</th>
+                                    <th class="c-ins">Инструкция</th>
+                                </tr>
+                            </thead>
+                            <tbody id="imemBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Вывод cpu::printState -->
+                <div id="tracePane" class="center-pane">
+                    <pre id="stepLogView" class="trace-output">Ассемблируйте программу и выполните шаг, чтобы просмотреть отчёт C++ ядра cpu::printState.</pre>
+                </div>
+
+                <!-- Справка по 15 командам -->
+                <div id="isaPane" class="center-pane">
+                    <div class="scroll-area isa-wrap">
+                        <div class="isa-modes-line">
+                            <span>Режимы <code>mode</code>:</span>
+                            <span><code>00</code> регистровый</span>
+                            <span><code>01</code> непосредственный</span>
+                            <span><code>10</code> прямой <code>[addr]</code></span>
+                            <span><code>11</code> косвенный <code>[Rs]</code></span>
+                        </div>
+                        <table class="data-table isa-ref-table">
+                            <thead>
+                                <tr><th>Код</th><th>Мнемоника</th><th>Формат</th><th>Действие</th></tr>
+                            </thead>
+                            <tbody>
+                                <tr><td>0</td><td><code>NOP</code></td><td><code>NOP</code></td><td>Холостой такт</td></tr>
+                                <tr><td>1</td><td><code>LOAD</code></td><td><code>LOAD Rd, [addr/Rs]</code></td><td>Чтение 32-битного слова из DMEM в Rd</td></tr>
+                                <tr><td>2</td><td><code>STORE</code></td><td><code>STORE [addr/Rd], Rs</code></td><td>Запись 32-битного слова из Rs в DMEM</td></tr>
+                                <tr><td>3</td><td><code>MOV</code></td><td><code>MOV Rd, Rs/imm</code></td><td>Копирование регистра или запись константы</td></tr>
+                                <tr><td>4</td><td><code>ADD</code></td><td><code>ADD Rd, Rs1, Rs2/imm</code></td><td>Rd = Rs1 + op3 (обновляет CF, OF, ZF, SF)</td></tr>
+                                <tr><td>5</td><td><code>SUB</code></td><td><code>SUB Rd, Rs1, Rs2/imm</code></td><td>Rd = Rs1 − op3 (обновляет CF, OF, ZF, SF)</td></tr>
+                                <tr><td>6</td><td><code>ADC</code></td><td><code>ADC Rd, Rs1, Rs2/imm</code></td><td>Rd = Rs1 + op3 + CF (длинная арифметика)</td></tr>
+                                <tr><td>7</td><td><code>MUL</code></td><td><code>MUL Rd, Rs1, Rs2</code></td><td>Знаковое 32&times;32 &rarr; 64 бита в R[d+1]:R[d]</td></tr>
+                                <tr><td>8</td><td><code>CMP</code></td><td><code>CMP Rs1, Rs2/imm</code></td><td>Сравнение Rs1 − op3 (только флаги RF)</td></tr>
+                                <tr><td>9</td><td><code>JMP</code></td><td><code>JMP label</code></td><td>Безусловный переход в IMEM</td></tr>
+                                <tr><td>10</td><td><code>JZ</code></td><td><code>JZ label</code></td><td>Переход при ZF = 1</td></tr>
+                                <tr><td>11</td><td><code>JNZ</code></td><td><code>JNZ label</code></td><td>Переход при ZF = 0</td></tr>
+                                <tr><td>12</td><td><code>JS</code></td><td><code>JS label</code></td><td>Переход при SF = 1</td></tr>
+                                <tr><td>13</td><td><code>JNS</code></td><td><code>JNS label</code></td><td>Переход при SF = 0</td></tr>
+                                <tr><td>14</td><td><code>HALT</code></td><td><code>HALT</code></td><td>Остановка процессора</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Секция 3: Регистры, Флаги RF и Память данных DMEM -->
+        <section class="pane pane-state" aria-label="Регистры и память данных">
+            <div class="regs-section">
+                <div class="pane-bar">
+                    <span class="pane-heading">Регистры R1–R8 и флаги RF</span>
+                    <div class="seg-switch" id="regFormatTabs" role="group" aria-label="Формат чисел">
+                        <button class="seg-btn active" data-fmt="signed" title="Знаковое десятичное (доп. код)">DEC</button>
+                        <button class="seg-btn" data-fmt="hex" title="Шестнадцатеричное">HEX</button>
+                        <button class="seg-btn" data-fmt="unsigned" title="Беззнаковое десятичное">UINT</button>
+                    </div>
+                </div>
+
+                <!-- Полоса флагов RF -->
+                <div class="rf-strip">
+                    <div class="rf-meta">
+                        <span class="field-caption">Флаги RF</span>
+                        <code id="rfRawBin">0b0000</code>
+                    </div>
+                    <div class="rf-items">
+                        <div class="rf-bit" id="flagSF" title="Sign Flag (бит 3): отрицательный знак результата">
+                            <span class="rf-key">SF</span><strong class="rf-val">0</strong>
+                        </div>
+                        <div class="rf-bit" id="flagZF" title="Zero Flag (бит 2): нулевой результат">
+                            <span class="rf-key">ZF</span><strong class="rf-val">0</strong>
+                        </div>
+                        <div class="rf-bit" id="flagOF" title="Overflow Flag (бит 1): переполнение знаковой разрядной сетки">
+                            <span class="rf-key">OF</span><strong class="rf-val">0</strong>
+                        </div>
+                        <div class="rf-bit" id="flagCF" title="Carry Flag (бит 0): перенос или заём для длинной арифметики">
+                            <span class="rf-key">CF</span><strong class="rf-val">0</strong>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Табличный регистровый файл R1..R8 (без вложенных карточек) -->
+                <div class="reg-file" id="regsGrid"></div>
+
+                <!-- 64-битные регистровые пары длинной арифметики -->
+                <div class="wide-pairs">
+                    <div class="wide-pair-row" title="64-битный аккумулятор свёртки (R8 — старшие 32 бита, R7 — младшие 32 бита)">
+                        <span class="wide-pair-name">Пара 64 бит · <code>R8:R7</code></span>
+                        <code class="wide-pair-val" id="pairR8R7">0</code>
+                    </div>
+                    <div class="wide-pair-row" title="64-битный результат умножения MUL R4, Rs1, Rs2">
+                        <span class="wide-pair-name">Произведение · <code>R5:R4</code></span>
+                        <code class="wide-pair-val" id="pairR5R4">0</code>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Память данных DMEM -->
+            <div class="dmem-section">
+                <div class="pane-bar">
+                    <span class="pane-heading">Память данных · DMEM</span>
+                    <div class="pane-bar-tools">
+                        <input type="number" id="dmemJumpInput" class="addr-input" min="0" max="1023" placeholder="Адрес" aria-label="Перейти к адресу DMEM">
+                        <label class="check-label">
+                            <input type="checkbox" id="chkAllDmem">
+                            <span>Все 1024</span>
+                        </label>
+                    </div>
+                </div>
+                <div class="scroll-area" id="dmemScroll">
+                    <table class="data-table dmem-table">
+                        <thead>
+                            <tr>
+                                <th class="c-addr">Адр</th>
+                                <th class="c-lbl">Метка</th>
+                                <th class="c-val">Значение</th>
+                                <th class="c-hex">Шестн.</th>
+                            </tr>
+                        </thead>
+                        <tbody id="dmemBody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Нижняя строка состояния -->
+    <footer id="statusBanner" class="footbar">
+        <div class="footbar-left">
+            <span class="live-dot" id="connDot"></span>
+            <span id="statusText">Подключение к C++ ядру...</span>
+        </div>
+        <div class="footbar-right">
+            <span><kbd>Ctrl+Enter</kbd> собрать</span>
+            <span class="sep-dot">&middot;</span>
+            <span><kbd>F10</kbd> шаг</span>
+            <span class="sep-dot">&middot;</span>
+            <span><kbd>F5</kbd> до конца</span>
+            <span class="sep-dot">&middot;</span>
+            <span>Двойной клик редактирует регистр или ячейку DMEM</span>
+        </div>
+    </footer>
+
+    <script src="/app.js"></script>
+</body>
+</html>
